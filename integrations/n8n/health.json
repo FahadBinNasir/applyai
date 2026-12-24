@@ -1,0 +1,93 @@
+{
+  "name": "ApplyAI · Integration health",
+  "active": false,
+  "nodes": [
+    {
+      "id": "3988d7c3-4c47-4c59-98da-680ff5bcd5ea",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "88390289-aca9-4ee4-af31-8f5519aa599a",
+      "name": "Read private metrics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://apply_app:8080/api/discovery/metrics",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "e9c2a5f3-1b6d-4a70-9762-d6bc70f76191",
+      "name": "Check integrations",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const {counts, sources} = $input.first().json;\nconst record = x => x && typeof x === 'object' && !Array.isArray(x);\nif (!record(counts) || !record(sources) || !Object.values(counts).every(n => Number.isSafeInteger(n) && n >= 0)) throw Error('Invalid discovery metrics');\nconst checkedAt = new Date().toISOString();\nconst health = ['pintern', 'internpools'].map(source => {\n  const message = String(sources[source] || 'Unknown');\n  const match = message.match(/^(\\d+) checked · (?:(?:\\d+) failed · )?(\\d{4}-\\d{2}-\\d{2}) (\\d{2}:\\d{2}) UTC$/);\n  const age = match ? Date.now() - Date.parse(match[2] + 'T' + match[3] + ':00Z') : NaN;\n  const state = !match || !(age >= 0) ? 'check' : /[1-9]\\d* failed/.test(message) ? 'partial' : age > 3*3600000 ? 'stale' : +match[1] === 0 ? 'empty' : 'ok';\n  return {source, state, message};\n});\n\nconst waha=$input.first().json.waha || {state:'disabled'};\nif (health.some(h=>h.state!=='ok') || !['disabled','ok'].includes(waha.state) ||\n (waha.state==='ok' && !(Date.parse(waha.checked_at)>Date.now()-30*60000))) throw Error('Check discovery sync or WAHA recovery');\nreturn [{json:{health,waha,checkedAt}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Read private metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read private metrics": {
+      "main": [
+        [
+          {
+            "node": "Check integrations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {}
+}

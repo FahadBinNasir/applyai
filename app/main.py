@@ -308,7 +308,8 @@ static_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 from app.board import board, setup_board
-from app.board import metrics
+from app.board import metrics, import_alert
+app.add_api_route("/api/discovery/import-alert",import_alert,methods=["POST"])
 app.add_api_route("/api/discovery/metrics", metrics, methods=["GET"])
 app.include_router(board)
 app.include_router(router)

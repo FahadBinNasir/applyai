@@ -193,7 +193,7 @@ class Batch(list):
     failed = 0
 
 
-def discover(source, limit=10):
+def discover(source, limit=10, select_batch=None):
     """Fetch up to 25 recent records. Run in a worker thread outside async loops."""
     if source not in INDEX or not 1 <= limit <= 25:
         raise ValueError("Unsupported source or limit")
@@ -201,8 +201,15 @@ def discover(source, limit=10):
         client = stack.enter_context(httpx.Client(timeout=20, follow_redirects=False,
                                                   headers={"User-Agent": "ApplyAI/1.0"}))
         urls = _urls(source, lambda u: _get(client, u))
+        if select_batch:
+            if not urls:
+                raise RuntimeError("No public listing URLs")
+            urls = select_batch(urls)
+            if not urls:
+                return Batch()
         renderer = None
         results = Batch()
+        results.attempted = urls[:limit]
         for url in urls[:limit]:
             try:
                 if source == "internpools":

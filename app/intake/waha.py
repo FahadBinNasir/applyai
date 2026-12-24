@@ -22,7 +22,7 @@ def download_or_save_media(
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     url = media_info.get("url")
     data_b64 = media_info.get("data")
-    raw_filename = media_info.get("filename") or "media.png"
+    raw_filename = str(media_info.get("filename") or "media.png")
     clean_filename = "".join(c for c in raw_filename if c.isalnum() or c in "._-")
     target_path = MEDIA_DIR / f"{hashlib.sha256(source_id.encode()).hexdigest()}_{clean_filename[:80]}"
 
@@ -34,7 +34,7 @@ def download_or_save_media(
             import base64
             if "," in data_b64:
                 data_b64 = data_b64.split(",", 1)[1]
-            target_path.write_bytes(base64.b64decode(data_b64))
+            target_path.write_bytes(base64.b64decode(data_b64,validate=True))
             return str(target_path)
         except Exception:
             pass
@@ -44,14 +44,20 @@ def download_or_save_media(
             fetch_url = url if url.startswith("http") else f"{base_url.rstrip('/')}{url}"
             from urllib.parse import urlsplit
             expected,actual=urlsplit(base_url),urlsplit(fetch_url)
-            if (expected.scheme,expected.netloc)!=(actual.scheme,actual.netloc):
+            if ((expected.scheme,expected.netloc)!=(actual.scheme,actual.netloc)
+                    or not actual.path.startswith("/api/files/")
+                    or any(c in actual.path for c in ("..","%","\\"))):
                 return None
             try:
                 headers = {"X-Api-Key": api_key} if api_key else {}
-                with httpx.Client(timeout=10.0) as client:
-                    resp = client.get(fetch_url, headers=headers)
+                with httpx.stream("GET",fetch_url,headers=headers,timeout=10.0,trust_env=False) as resp:
                     if resp.status_code == 200:
-                        target_path.write_bytes(resp.content)
+                        data=bytearray()
+                        for chunk in resp.iter_bytes(65536):
+                            if len(data)+len(chunk)>9_000_000:
+                                return None
+                            data.extend(chunk)
+                        target_path.write_bytes(data)
                         return str(target_path)
             except Exception:
                 pass
@@ -90,12 +96,19 @@ def parse_waha_message(payload: Dict[str, Any]) -> IncomingMessage:
     content_str = digest + f"{chat_id}:{raw_text}:{media_mime or ''}"
     message_hash = hashlib.sha256(content_str.encode("utf-8")).hexdigest()
 
+    stamp=datetime.now(timezone.utc)
+    if data.get("timestamp"):
+        try:
+            ts=float(data["timestamp"])
+            stamp=datetime.fromtimestamp(ts / 1000 if ts > 1e11 else ts, timezone.utc)
+        except (ValueError,TypeError,OverflowError,OSError):
+            pass
     return IncomingMessage(
         source_id=source_id,
         chat_id=chat_id,
         chat_name=chat_id.split("@")[0],
         sender=sender,
-        timestamp=datetime.now(timezone.utc),
+        timestamp=stamp,
         raw_text=raw_text,
         media_path=media_path,
         media_mime=media_mime,

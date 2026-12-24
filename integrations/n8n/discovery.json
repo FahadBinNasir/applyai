@@ -1,45 +1,95 @@
 {
   "name": "ApplyAI · Daily discovery digest (local)",
   "active": false,
-  "settings": {"executionOrder": "v1", "timezone": "Asia/Karachi"},
   "nodes": [
     {
-      "id": "102f5eca-c347-49a0-b59f-6687c819d1db",
+      "id": "f3ce5303-9bf4-4ab1-af8c-b85eb5d855a3",
       "name": "Daily at 08 PKT",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 0],
-      "parameters": {"rule": {"interval": [{"field": "days", "daysInterval": 1, "triggerAtHour": 8, "triggerAtMinute": 0}]}}
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
     },
     {
-      "id": "ba869d71-4723-4982-bf83-c17dd73d7766",
+      "id": "0edc023d-05b6-4178-968b-3032490d9f02",
       "name": "Read private metrics",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [260, 0],
+      "position": [
+        260,
+        0
+      ],
       "parameters": {
         "method": "GET",
         "url": "http://apply_app:8080/api/discovery/metrics",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "options": {"redirect": {"redirect": {"followRedirects": false}}, "timeout": 10000}
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "timeout": 10000
+        }
       }
     },
     {
-      "id": "64d358d2-ebfa-491c-9203-e0e2b4430550",
+      "id": "dc1ce811-804a-40c9-8d7f-2ad00ef27988",
       "name": "Local summary",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [520, 0],
+      "position": [
+        520,
+        0
+      ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const {counts, sources} = $input.first().json;\nconst record = x => x && typeof x === 'object' && !Array.isArray(x);\nif (!record(counts) || !record(sources) || !Object.values(counts).every(n => Number.isSafeInteger(n) && n >= 0)) throw Error('Invalid discovery metrics');\nconst checkedAt = new Date().toISOString();\nconst health = ['pintern', 'internpools'].map(source => {\n  const message = String(sources[source] || 'Unknown');\n  const match = message.match(/^(\\d+) checked · (\\d{4}-\\d{2}-\\d{2}) (\\d{2}:\\d{2}) UTC$/);\n  const age = match ? Date.now() - Date.parse(match[2] + 'T' + match[3] + ':00Z') : NaN;\n  const state = !match || !(age >= 0) ? 'check' : age > 36*3600000 ? 'stale' : +match[1] === 0 ? 'empty' : 'ok';\n  return {source, state, message};\n});\nreturn [{json:{checkedAt, total:Object.values(counts).reduce((a,b)=>a+b,0), counts, health, needsReview:health.some(x=>x.state !== 'ok')}}];"
+        "jsCode": "const {counts, sources} = $input.first().json;\nconst record = x => x && typeof x === 'object' && !Array.isArray(x);\nif (!record(counts) || !record(sources) || !Object.values(counts).every(n => Number.isSafeInteger(n) && n >= 0)) throw Error('Invalid discovery metrics');\nconst checkedAt = new Date().toISOString();\nconst health = ['pintern', 'internpools'].map(source => {\n  const message = String(sources[source] || 'Unknown');\n  const match = message.match(/^(\\d+) checked · (?:(?:\\d+) failed · )?(\\d{4}-\\d{2}-\\d{2}) (\\d{2}:\\d{2}) UTC$/);\n  const age = match ? Date.now() - Date.parse(match[2] + 'T' + match[3] + ':00Z') : NaN;\n  const state = !match || !(age >= 0) ? 'check' : /[1-9]\\d* failed/.test(message) ? 'partial' : age > 36*3600000 ? 'stale' : +match[1] === 0 ? 'empty' : 'ok';\n  return {source, state, message};\n});\nreturn [{json:{checkedAt, total:Object.values(counts).reduce((a,b)=>a+b,0), counts, health, needsReview:health.some(x=>x.state !== 'ok')}}];"
       }
     }
   ],
   "connections": {
-    "Daily at 08 PKT": {"main": [[{"node":"Read private metrics","type":"main","index":0}]]},
-    "Read private metrics": {"main": [[{"node":"Local summary","type":"main","index":0}]]}
+    "Daily at 08 PKT": {
+      "main": [
+        [
+          {
+            "node": "Read private metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read private metrics": {
+      "main": [
+        [
+          {
+            "node": "Local summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
   },
   "pinData": {}
 }

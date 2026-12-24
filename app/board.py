@@ -1,22 +1,19 @@
 """Authenticated, local-only application review."""
 import asyncio
 import hashlib
-import io
 import json
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import SimpleDocTemplate, Paragraph
 from sqlalchemy import Column, Integer, String, Text, JSON, select, create_engine, update
 from sqlalchemy.orm import Session, declarative_base
 from sqlalchemy.pool import StaticPool
 
+from app.intelligence import rank,package,duplicate,review_flags,draft as compose
 from app.api.routers import require_auth, verify_csrf_token, generate_csrf_token, get_session_secret
 
 Base = declarative_base()
@@ -35,6 +32,43 @@ class Listing(Base):
     signature = Column(String(64), default='')
 
 
+class Watch(Base):
+    __tablename__='source_checks'
+    url=Column(Text,primary_key=True)
+    source=Column(String(32),index=True)
+    due=Column(Integer,default=0)
+    attempts=Column(Integer,default=0)
+
+
+def choose(engine,source,urls,now):
+    # Seed only recent URLs. Subsequently include all arrivals before the last checkpoint.
+    with Session(engine) as db:
+        existing=set(db.scalars(select(Watch.url).where(Watch.source==source)))
+        first=next((n for n,u in enumerate(urls) if u in existing),0)
+        for url in urls[:max(10,first)]:
+            if url not in existing:
+                db.add(Watch(url=url,source=source,due=0,attempts=0))
+                existing.add(url)
+        db.commit()
+        pending=db.scalars(select(Watch.url).where(Watch.source==source,Watch.due<=now)
+                           .order_by(Watch.due,Watch.url).limit(10)).all()
+        for url in pending:
+            w=db.get(Watch,url)
+            w.attempts+=1
+            w.due=now+min(86400,900*(2**min(7,w.attempts-1)))
+        db.commit()
+        return pending
+
+
+class Decision(Base):
+    __tablename__='review_events'
+    id=Column(Integer,primary_key=True)
+    listing_id=Column(Integer,index=True)
+    stage=Column(String(24))
+    recorded=Column(String(48))
+    digest=Column(String(64))
+
+
 class Sync(Base):
     __tablename__ = 'discovery_health'
     source = Column(String(32), primary_key=True)
@@ -48,9 +82,12 @@ def setup_board(app, scheduler, engine):
     Base.metadata.create_all(engine)
     app.state.board_db = engine
     app.state.locks = {s: asyncio.Lock() for s in SOURCES}
-    if os.getenv('DISCOVERY_ENABLED') == '1' and os.getenv('USE_FAKES','').lower() != 'true':
+    if scheduler and os.getenv("WAHA_RECOVERY_ENABLED")=="1":
+        from app.intake.recovery import recover
+        scheduler.add_job(recover,'interval',args=[app.state.webhook_handler],minutes=10,max_instances=1,coalesce=True)
+    if scheduler and os.getenv('DISCOVERY_ENABLED') == '1' and os.getenv('USE_FAKES','').lower() != 'true':
         for source in SOURCES:
-            scheduler.add_job(sync, 'interval', args=[app,source], minutes=60,
+            scheduler.add_job(sync, 'interval', args=[app,source,True], minutes=60,
                               max_instances=1, coalesce=True, jitter=90)
 
 
@@ -64,31 +101,13 @@ def metrics(request:Request):
         counts=dict(db.execute(select(Listing.status,func.count()).group_by(Listing.status)).all())
         sources=dict.fromkeys(SOURCES,"Not yet synced")
         sources.update({r.source:r.message for r in db.scalars(select(Sync))})
-        return {"counts":counts,"sources":sources}
+        from app.intake.recovery import health
+        return {"counts":counts,"sources":sources,"waha":health()}
 
 
 def csrf(request,auth):
     if not verify_csrf_token(request.headers.get('X-CSRF-Token',''),auth,get_session_secret()):
         raise HTTPException(403,'Invalid token')
-
-
-def rank(profile, item):
-    text = (item['title']+' '+item['description']).lower()
-    skills = [s for group in profile.skills.model_dump().values() for s in group]
-    hits = sorted({s for s in skills if s and re.search(r'(?<!\w)'+re.escape(s.lower())+r'(?!\w)',text)})
-    fit = any(f.lower() in text for f in profile.matching.target_fields if f)
-    early = bool(re.search(r'intern|trainee|junior|graduate',item['title'],re.I))
-    senior = bool(re.search(r'senior|principal|director',item['title'],re.I))
-    score = min(100,20 + 10*min(5,len(hits)) + 15*fit + 15*early)
-    reason = ('Profile matches: '+', '.join(hits[:6])) if hits else 'Check requirements manually'
-    if senior:
-        score = max(0,score-20)
-        reason += ' · Check seniority'
-    if early:
-        reason += ' · Early career'
-    if fit:
-        reason += ' · Target field'
-    return score, reason
 
 
 def ingest(db, source, items):
@@ -109,7 +128,7 @@ def ingest(db, source, items):
         row.details = fields
 
 
-async def sync(app,source):
+async def sync(app,source,scheduled=False):
     from app.discovery import discover
     lock = app.state.locks[source]
     if lock.locked():
@@ -117,9 +136,19 @@ async def sync(app,source):
     async with lock:
         stamp = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
         try:
-            items = await asyncio.to_thread(discover,source,limit=10)
+            opts={}
+            now=int(datetime.now(timezone.utc).timestamp())
+            if scheduled:
+                opts["select_batch"]=lambda urls:choose(app.state.board_db,source,urls,now)
+            items = await asyncio.to_thread(discover,source,limit=10,**opts)
             with Session(app.state.board_db) as db:
                 ingest(db,source,items)
+                if scheduled:
+                    for item in items:
+                        w=db.get(Watch,item['url'])
+                        if w:
+                            w.attempts=0
+                            w.due=now+86400
                 db.merge(Sync(source=source,message=f'{len(items)} checked · {getattr(items, "failed", 0)} failed · {stamp}'))
                 db.commit()
         except Exception as exc:
@@ -127,6 +156,13 @@ async def sync(app,source):
                 db.merge(Sync(source=source,message=f'{type(exc).__name__} · retry needed · {stamp}'))
                 db.commit()
             raise HTTPException(502,'Source unavailable. Existing jobs retained.') from exc
+
+
+@board.get('/api/discovery/history/{key}')
+def history(key:int,request:Request):
+    with Session(request.app.state.board_db) as db:
+        return [dict(stage=e.stage,recorded=e.recorded) for e in db.scalars(
+            select(Decision).filter_by(listing_id=key).order_by(Decision.id.desc()))]
 
 
 @board.get('/')
@@ -142,15 +178,28 @@ def index(request:Request,auth=Depends(require_auth)):
         sources.update({r.source:r.message for r in db.scalars(select(Sync))})
         for row in db.scalars(select(Listing).order_by(Listing.id.desc())):
             score,reason=rank(request.app.state.profile,row.details)
+
             jobs.append(dict(row.details,id=row.id,url=row.url,source=row.source,status=row.status,
-                             score=score,reason=reason,draft=row.draft))
+                             score=score,reason=reason,draft=row.draft,version=row.signature))
     return dict(jobs=jobs,sources=sources,csrf_token=generate_csrf_token(auth,get_session_secret()))
 
 
 @board.post('/api/discovery/import')
 async def manual(request:Request,auth=Depends(require_auth)):
-    from app.discovery import discover_by_url
     csrf(request,auth)
+    return await import_one(request)
+
+
+async def import_alert(request:Request):
+    import secrets
+    token=os.getenv("URL_IMPORT_TOKEN","")
+    if not token or not secrets.compare_digest(request.headers.get("Authorization","").encode(),("Bearer "+token).encode()):
+        raise HTTPException(403)
+    return await import_one(request)
+
+
+async def import_one(request):
+    from app.discovery import discover_by_url
     body=await request.json()
     url=body.get("url") if isinstance(body,dict) else None
     if not isinstance(url,str) or len(url)>600:
@@ -176,40 +225,8 @@ async def refresh(source:str,request:Request,auth=Depends(require_auth)):
     return {'ok':True}
 
 
-def package(row,profile):
-    body=row.details
-    text=(body['title']+' '+body['description']).lower()
-    styles=getSampleStyleSheet()
-    output=io.BytesIO()
-    story=[]
-    def line(value,style='BodyText'):
-        if value and 'TODO' not in value:
-            story.append(Paragraph(escape(value),styles[style]))
-    line(profile.name,'Title')
-    line(' | '.join([profile.email,profile.phone,profile.location]))
-    for link in profile.links.values():
-        line(link)
-    line('Education','Heading2')
-    for e in profile.education:
-        line(' | '.join([e.degree,e.school,e.years]))
-    skills=[s for group in profile.skills.model_dump().values() for s in group]
-    line('Skills','Heading2')
-    line(', '.join(sorted(skills,key=lambda s:s.lower() not in text)))
-    for role in profile.experience:
-        line(' · '.join(str(role[k]) for k in ('title','company','years') if role.get(k)),'Heading2')
-        for detail in role.get('bullets',[])[:4]:
-            line(detail)
-    for project in sorted(profile.projects,key=lambda p:-sum(t.lower() in text for t in p.tech+p.tags))[:3]:
-        line(project.name,'Heading2')
-        line(', '.join(project.tech))
-        for bullet in project.bullets[:3]:
-            line(bullet)
-    SimpleDocTemplate(output,invariant=1).build(story)
-    return output.getvalue()
-
-
 def fingerprint(row,profile,draft):
-    return hashlib.sha256(json.dumps([row.details,profile.model_dump(mode='json'),draft],
+    return hashlib.sha256(json.dumps([row.details,profile.model_dump(mode='json'),draft,hashlib.sha256(package(row,profile)).hexdigest()],
                                       sort_keys=True).encode()).hexdigest()
 
 
@@ -217,14 +234,16 @@ def fingerprint(row,profile,draft):
 async def decide(key:int,action:str,request:Request,auth=Depends(require_auth)):
     csrf(request,auth)
     payload=await request.json() if request.headers.get('content-type','').startswith('application/json') and await request.body() else {}
+    if not isinstance(payload,dict):
+        raise HTTPException(422)
     profile=request.app.state.profile
     with Session(request.app.state.board_db) as db:
         row=db.get(Listing,key)
         if not row:
             raise HTTPException(404)
-        if row.status=='interview':
-            raise HTTPException(409,'Already interviewed. Reapplication blocked.')
-        statuses={'shortlist':'shortlisted','reject':'rejected','prepare':'prepared','approve':'approved','interview':'interview'}
+        if row.status=='interview' or (row.status=='applied' and action!='interview'):
+            raise HTTPException(409,'Already applied. Reapplication blocked.')
+        statuses={'shortlist':'shortlisted','reject':'rejected','prepare':'prepared','approve':'approved','interview':'interview','applied':'applied'}
         if action not in statuses:
             raise HTTPException(404)
         d=row.details
@@ -239,15 +258,20 @@ async def decide(key:int,action:str,request:Request,auth=Depends(require_auth)):
                 raise HTTPException(422,'Choose a track first')
             title=track or d['title']
             subject=('Application – '+track) if track else d['subject'] or 'Application – '+title
-            links='\n'.join(v for v in profile.links.values() if v.startswith('https://'))
-            skills = [s for group in profile.skills.model_dump().values() for s in group
-                      if re.search(r'(?<!\w)'+re.escape(s)+r'(?!\w)',d['description'],re.I)]
-            evidence = 'My relevant skills include '+', '.join(skills[:4])+'. ' if skills else ''
-            draft=(f"To: {d['email'] or 'Verify recipient'}\nSubject: {subject}\n\nDear Hiring Team,\n\n"
-                   f"I am applying for {title}. {evidence}Please find my CV attached for your review.\n{links}\n\n"
-                   f"Kind regards,\n{profile.name}")
-            signature=fingerprint(row,profile,draft)
+            draft=compose(profile,d,title,subject)
+            try:
+                signature=fingerprint(row,profile,draft)
+            except ValueError as exc:
+                raise HTTPException(422,str(exc)) from exc
         if action=='approve':
+            if not row.signature or payload.get('version')!=row.signature:
+                raise HTTPException(409,'Review the current draft before approval')
+            flags=review_flags(profile,d)
+            if flags:
+                raise HTTPException(409,' / '.join(flags))
+            previous=db.scalars(select(Listing).where(Listing.id!=key,Listing.status.in_(['approved','interview','applied'])))
+            if any(duplicate(r.details,d) for r in previous):
+                raise HTTPException(409,'Potential duplicate of an approved or previously applied role')
             if row.status!='prepared' or row.signature!=fingerprint(row,profile,row.draft):
                 raise HTTPException(409,'Prepare an up-to-date draft first')
             if not re.fullmatch(r'[^\s@,;]+@[^\s@,;]+\.[\w-]+',d['email']) or d['method']!='email':
@@ -255,6 +279,7 @@ async def decide(key:int,action:str,request:Request,auth=Depends(require_auth)):
             draft,signature=row.draft,row.signature
         result=db.execute(update(Listing).where(Listing.id==key,Listing.status==row.status,
             Listing.signature==row.signature).values(status=statuses[action],draft=draft,signature=signature))
+        db.add(Decision(listing_id=key,stage=statuses[action],recorded=datetime.now(timezone.utc).isoformat(),digest=signature))
         if not result.rowcount:
             raise HTTPException(409,'Reload to review changes')
         db.commit()

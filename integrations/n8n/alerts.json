@@ -1,0 +1,102 @@
+{
+  "name": "ApplyAI · Selected email alert links",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Trusted alert adapter",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "eaab7f02-63f2-458c-8212-4d8a03b2454f",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "applyai-alert",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode"
+      },
+      "id": "f4da7a82-8539-4ef8-9bf5-a17c53334866",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "2f8f3a02-6472-4698-bbe5-33358a9357c5",
+      "name": "Filter permitted links",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const body=$input.first().json.body;\nconst text=String(body?.text??'').slice(0,25000);\nconst urls=text.match(/https:\\/\\/(?:pintern\\.net\\/job|internpools\\.com\\/post)\\/[A-Za-z0-9_-]+\\/?(?=[\\s\"'<>()]|$)/g)||[];\nreturn Array.from(new Set(urls)).slice(0,3).map(url=>({json:{url}}));"
+      }
+    },
+    {
+      "id": "ee6cd810-2f85-42c6-8466-4ea14a7b22e3",
+      "name": "Import only",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://apply_app:8080/api/discovery/import-alert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $json.url }}"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Trusted alert adapter": {
+      "main": [
+        [
+          {
+            "node": "Filter permitted links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter permitted links": {
+      "main": [
+        [
+          {
+            "node": "Import only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

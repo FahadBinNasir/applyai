@@ -85,7 +85,7 @@ body.open .split{margin-top:0}
 <div class="row">
 <input id="search" type="search" placeholder="Search roles, companies, skills…" aria-label="Search jobs">
 <select id="source" aria-label="Source"><option value="">All sources</option><option value="pintern">Pintern</option><option value="internpools">InternPools</option></select>
-<select id="status" aria-label="Stage"><option value="">All stages</option><option value="new">New</option><option value="shortlisted">Shortlisted</option><option value="prepared">Prepared</option><option value="approved">Approved</option><option value="interview">Interview</option><option value="rejected">Rejected</option></select>
+<select id="status" aria-label="Stage"><option value="">All stages</option><option value="new">New</option><option value="shortlisted">Shortlisted</option><option value="prepared">Prepared</option><option value="approved">Approved</option><option value="applied">Applied</option><option value="interview">Interview</option><option value="rejected">Rejected</option></select>
 <button id="refresh">Refresh</button>
 </div>
 </section>
@@ -137,8 +137,17 @@ function render(){
   (walkIn||draft?'<a class="btn" download="CV.pdf" href="/api/discovery/'+encodeURIComponent(j.id)+'/cv">Download CV</a>':'')+
   (!frozen&&!prepared&&j.status!=='shortlisted'?button('shortlist','Shortlist'):'')+
   (!frozen&&j.status!=='rejected'?button('reject','Reject'):'')+
+  (!['applied','interview'].includes(j.status)?button('applied','Already applied'):'')+
   (j.status!=='interview'?button('interview','Mark interview'):'')+'</div><small>Preview mode. No applications will be sent.</small></div>'+
-  field('Job description',j.description);
+  field('Job description',j.description)+'<details><summary>Review history</summary><div id="timeline">Loading…</div></details>';
+ const timeline=el('timeline');
+ timeline.parentElement.ontoggle=async e=>{
+  if(!e.target.open)return;
+  try{
+   const events=await (await fetch('/api/discovery/history/'+encodeURIComponent(j.id))).json();
+   timeline.textContent=events.map(v=>v.stage+' · '+new Date(v.recorded).toLocaleString()).join('  /  ')||'No actions yet';
+  }catch{timeline.textContent='History unavailable'}
+ };
 }
 async function request(path='',message='',payload={}){
  if(busy)return;
@@ -191,7 +200,8 @@ document.querySelector('main').onclick=e=>{
  if(sync)return request('sync/'+sync);
  if(action==='interview'&&!confirm('Mark this opportunity as interviewed? This permanently locks the record and prevents reapplication. You cannot undo it.'))return;
  if(action==='approve'&&dirty.has(chosen))return;
- if(action)return request(encodeURIComponent(chosen)+'/'+action,'Updated. No application sent.',{track:track.get(chosen)||''});
+ if(action==='applied'&&!confirm('Mark as applied elsewhere and block reapplication?'))return;
+ if(action)return request(encodeURIComponent(chosen)+'/'+action,'Updated. No application sent.',{track:track.get(chosen)||'',version:data.jobs.find(j=>String(j.id)===chosen)?.version});
  if(b.id==='back'){document.body.classList.remove('open');document.querySelector('.job[aria-current=true]')?.focus();return}
  if(id){chosen=id;document.body.classList.add('open');render();el('detail').focus()}
 };

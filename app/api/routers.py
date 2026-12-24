@@ -512,7 +512,7 @@ async def send_test_email(request: Request, auth: str = Depends(require_auth)):
     )
     if not res.success:
         raise HTTPException(status_code=400, detail=res.error)
-    return {"status": "ok", "message": f"Test email sent to {profile.email}", "id": res.message_id}
+    return {"status": "ok", "message": "Simulation only. No email sent.", "id": res.message_id}
 
 
 # -----------------------------------------------------------------------------

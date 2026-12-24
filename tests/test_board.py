@@ -69,7 +69,9 @@ def test_draft_cv_approval_no_dispatch(client):
     pdf = client.get(path + "/cv")
     assert pdf.content.startswith(b"%PDF-")
     assert pdf.headers["cache-control"] == "no-store"
-    assert client.post(path + "/approve").json() == {"status":"approved","sent":False}
+    version=client.get(API).json()["jobs"][0]["version"]
+    assert client.post(path + "/approve",json={"version":"old"}).status_code==409
+    assert client.post(path + "/approve",json={"version":version}).json() == {"status":"approved","sent":False}
     assert client.post(path + "/approve").status_code == 409
     assert sync(client)["status"] == "approved"
 

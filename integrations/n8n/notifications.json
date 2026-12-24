@@ -1,0 +1,93 @@
+{
+  "name": "ApplyAI · Review notifications",
+  "active": false,
+  "nodes": [
+    {
+      "id": "1e9e754e-4cbe-4c80-a096-51b974905317",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c0fc0071-3aee-4594-b515-243731d47755",
+      "name": "Read private metrics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://apply_app:8080/api/discovery/metrics",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "d09d8290-5dec-4794-8a3e-7e23d9834313",
+      "name": "Prepare owner notice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const {counts}=$input.first().json;\nconst pending=['new','prepared','shortlisted'].reduce((sum,s)=>sum+Number(counts[s]||0),0);\nif (!Number.isSafeInteger(pending)||pending<0) throw Error('Invalid count');\nif(!pending) return [];\nreturn [{json:{notice:pending+' listings need review',pending}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Read private metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read private metrics": {
+      "main": [
+        [
+          {
+            "node": "Prepare owner notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {}
+}

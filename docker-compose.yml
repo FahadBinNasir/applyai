@@ -58,6 +58,8 @@ services:
 
       # Gmail & Email Sending Safety
       - GMAIL_TOKEN_PATH=/app_data/gmail.enc
+      - URL_IMPORT_TOKEN=${URL_IMPORT_TOKEN:-}
+      - WAHA_RECOVERY_ENABLED=${WAHA_RECOVERY_ENABLED:-0}
       - SEND_ENABLED=false
       - DISCOVERY_ENABLED=${DISCOVERY_ENABLED:-0}
       - DISCOVERY_METRICS_TOKEN=${DISCOVERY_METRICS_TOKEN:-}

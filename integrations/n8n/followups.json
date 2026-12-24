@@ -1,0 +1,58 @@
+{
+  "name": "ApplyAI · Private reminder drafts",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Selected tracker rows",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "9534b9d4-88e3-4926-b37f-8f69d61f6efe",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "applyai-reminders",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode"
+      },
+      "id": "babaadde-f557-438b-be61-fb0f589ed317",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "a077201c-449e-456d-b328-7c60bb52c23e",
+      "name": "Draft due reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const rows=$input.first().json.body?.items;\nif (!Array.isArray(rows))throw Error('Expected items');\nreturn rows.slice(0,100).filter(row=>['submitted','interview'].includes(row.status)&&Date.parse(row.due)<=Date.now()).map(row=>{\nconst title=String(row.title||'the role').replace(/[\\r\\n]/g,' ').slice(0,160);\nreturn {json:{id:row.id,reminder:row.status==='interview'?'Prepare for '+title:'Check for a response to '+title,draft:row.status==='submitted'?'Dear Hiring Team, I would appreciate any update on my application for '+title+'. Thank you for your time.':null}};\n});"
+      }
+    }
+  ],
+  "connections": {
+    "Selected tracker rows": {
+      "main": [
+        [
+          {
+            "node": "Draft due reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}
