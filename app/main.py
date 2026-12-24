@@ -190,6 +190,11 @@ async def lifespan(app: FastAPI):
                 "Production startup failed: WEBHOOK_SECRET must be configured."
             )
 
+    import time
+    app.state.started = time.monotonic()
+    token_file = Path(os.environ.get("GMAIL_TOKEN_PATH","app_data/gmail.enc"))
+    if token_file.is_file() and os.getenv("FERNET_KEY"):
+        os.environ["GMAIL_REFRESH_TOKEN_ENC"] = token_file.read_text().strip()
     profile = load_profile()
     clock = SystemClock()
 

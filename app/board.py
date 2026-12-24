@@ -120,7 +120,7 @@ async def sync(app,source):
             items = await asyncio.to_thread(discover,source,limit=10)
             with Session(app.state.board_db) as db:
                 ingest(db,source,items)
-                db.merge(Sync(source=source,message=f'{len(items)} checked · {stamp}'))
+                db.merge(Sync(source=source,message=f'{len(items)} checked · {getattr(items, "failed", 0)} failed · {stamp}'))
                 db.commit()
         except Exception as exc:
             with Session(app.state.board_db) as db:
@@ -145,6 +145,26 @@ def index(request:Request,auth=Depends(require_auth)):
             jobs.append(dict(row.details,id=row.id,url=row.url,source=row.source,status=row.status,
                              score=score,reason=reason,draft=row.draft))
     return dict(jobs=jobs,sources=sources,csrf_token=generate_csrf_token(auth,get_session_secret()))
+
+
+@board.post('/api/discovery/import')
+async def manual(request:Request,auth=Depends(require_auth)):
+    from app.discovery import discover_by_url
+    csrf(request,auth)
+    body=await request.json()
+    url=body.get("url") if isinstance(body,dict) else None
+    if not isinstance(url,str) or len(url)>600:
+        raise HTTPException(422,"Provide a listing URL")
+    source='internpools' if url.startswith('https://internpools.com/') else 'pintern'
+    async with request.app.state.locks[source]:
+        try:
+            item=await asyncio.to_thread(discover_by_url,url.strip())
+        except Exception as exc:
+            raise HTTPException(422,"Use a readable Pintern or InternPools listing URL") from exc
+        with Session(request.app.state.board_db) as db:
+            ingest(db,item['source'],[item])
+            db.commit()
+    return {'ok':True}
 
 
 @board.post('/api/discovery/sync/{source}')
@@ -175,6 +195,10 @@ def package(row,profile):
     skills=[s for group in profile.skills.model_dump().values() for s in group]
     line('Skills','Heading2')
     line(', '.join(sorted(skills,key=lambda s:s.lower() not in text)))
+    for role in profile.experience:
+        line(' · '.join(str(role[k]) for k in ('title','company','years') if role.get(k)),'Heading2')
+        for detail in role.get('bullets',[])[:4]:
+            line(detail)
     for project in sorted(profile.projects,key=lambda p:-sum(t.lower() in text for t in p.tech+p.tags))[:3]:
         line(project.name,'Heading2')
         line(', '.join(project.tech))
@@ -216,8 +240,11 @@ async def decide(key:int,action:str,request:Request,auth=Depends(require_auth)):
             title=track or d['title']
             subject=('Application – '+track) if track else d['subject'] or 'Application – '+title
             links='\n'.join(v for v in profile.links.values() if v.startswith('https://'))
+            skills = [s for group in profile.skills.model_dump().values() for s in group
+                      if re.search(r'(?<!\w)'+re.escape(s)+r'(?!\w)',d['description'],re.I)]
+            evidence = 'My relevant skills include '+', '.join(skills[:4])+'. ' if skills else ''
             draft=(f"To: {d['email'] or 'Verify recipient'}\nSubject: {subject}\n\nDear Hiring Team,\n\n"
-                   f"I am applying for {title}. Please find my CV attached for your review.\n{links}\n\n"
+                   f"I am applying for {title}. {evidence}Please find my CV attached for your review.\n{links}\n\n"
                    f"Kind regards,\n{profile.name}")
             signature=fingerprint(row,profile,draft)
         if action=='approve':

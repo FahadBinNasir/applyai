@@ -57,3 +57,43 @@ def test_invalid_sources():
         discover("internal")
     with pytest.raises(ValueError):
         discover("pintern", 100000)
+
+
+@pytest.mark.parametrize("bad", [
+    "https://pintern.net/job/%2e%2e", "https://pintern.net/job/foo/../bar",
+    "https://internpools.com/post/foo?next=localhost", "http://pintern.net/job/example",
+    "https://pintern.net@localhost/job/demo", POOL + "#other", POOL + "/private",
+    "https://internpools.com/post/ß", None, PIN + "\n",
+])
+def test_url_import_rejects_unsafe_paths(bad, monkeypatch):
+    import app.discovery as d
+    monkeypatch.setattr(d, "_get", lambda *_: pytest.fail("network"))
+    monkeypatch.setattr(d, "_Renderer", lambda *_: pytest.fail("browser"))
+    with pytest.raises(ValueError):
+        d.discover_by_url(bad)
+
+
+def test_shariq_url(monkeypatch):
+    import app.discovery as d
+    url = "https://pintern.net/job/paid-amazon-internship-at-shariq-enterprises/"
+    html = "<article><h1>Amazon Intern</h1>How to apply: send your application to jobs@example.org</article>"
+    monkeypatch.setattr(d, "_get", lambda client, u: {url:html}[u])
+    job = d.discover_by_url(url[:-1])
+    assert job["source"] == "pintern" and job["url"] == url
+
+
+def test_redirect_skipped_and_reported(monkeypatch):
+    import app.discovery as d
+    import httpx
+    original = httpx.Client
+    def response(req):
+        if str(req.url) == PIN:
+            return httpx.Response(302, headers={"Location":"https://localhost/"})
+        assert req.url.host == "pintern.net"
+        return httpx.Response(200, text="<article><h1>Intern</h1>Practice assignment for software engineers in Karachi</article>")
+    monkeypatch.setattr(d.httpx, "Client", lambda **kw: original(transport=httpx.MockTransport(response), **kw))
+    monkeypatch.setattr(d, "_urls", lambda *_: [PIN, PIN.replace("example","other")])
+    with pytest.raises(httpx.HTTPStatusError):
+        d.discover_by_url(PIN)
+    batch = discover("pintern")
+    assert len(batch) == 1 and batch.failed == 1

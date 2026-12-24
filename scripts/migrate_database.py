@@ -22,6 +22,11 @@ def _copy(src, dst):
     existing = set(inspector.get_table_names())
     models = [Base.metadata, Board.metadata]
     known = set().union(*(m.tables.keys() for m in models))
+    # SQLite FTS5 maintains its own derived index and shadow tables.
+    if src.dialect.name == "sqlite" and "jobs" in existing:
+        ddl = src.exec_driver_sql("SELECT sql FROM sqlite_master WHERE name='jobs_fts'").scalar()
+        if ddl and "using fts5" in ddl.lower():
+            existing -= {"jobs_fts"+suffix for suffix in ("","_data","_idx","_content","_docsize","_config")}
     if not existing or existing - known:
         raise ValueError("Empty snapshot or unknown source tables. Review schema first.")
     if inspect(dst).get_table_names() or inspect(dst).get_view_names():

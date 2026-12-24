@@ -13,6 +13,7 @@ def snapshot(tmp_path):
     with engine.begin() as conn:
         Base.metadata.create_all(conn)
         Board.metadata.create_all(conn)
+        conn.exec_driver_sql("CREATE VIRTUAL TABLE jobs_fts USING fts5(title)")
         conn.execute(SettingsModel.__table__.insert(), {"key":"pilot", "value":{"enabled":False}})
         conn.execute(Sync.__table__.insert(), {"source":"pintern", "message":"ready"})
         conn.execute(Listing.__table__.insert(), {"id":42, "url":"https://example.org", "status":"interview"})

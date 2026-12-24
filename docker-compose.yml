@@ -57,6 +57,7 @@ services:
       - GROQ_MODEL=${GROQ_MODEL:-llama-3.3-70b-versatile}
 
       # Gmail & Email Sending Safety
+      - GMAIL_TOKEN_PATH=/app_data/gmail.enc
       - SEND_ENABLED=false
       - DISCOVERY_ENABLED=${DISCOVERY_ENABLED:-0}
       - DISCOVERY_METRICS_TOKEN=${DISCOVERY_METRICS_TOKEN:-}

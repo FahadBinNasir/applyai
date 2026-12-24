@@ -74,15 +74,21 @@ def require_auth(request: Request, session_token: Optional[str] = Cookie(None)) 
 @router.get("/health")
 async def health(request: Request):
     app = request.app
-    db_ok = True
-    waha_ok = app.state.intake_source.get_status().get("connected", False)
+    import asyncio
+    import time
+    try:
+        with app.state.board_db.connect() as conn:
+            db_ok = conn.exec_driver_sql("SELECT 1").scalar() == 1
+    except Exception:
+        db_ok = False
+    waha_ok = (await asyncio.to_thread(app.state.intake_source.get_status)).get("connected",False)
     return JSONResponse(
         content={
             "status": "healthy" if db_ok else "unhealthy",
             "database": "connected" if db_ok else "error",
             "waha": "connected" if waha_ok else "disconnected",
-            "uptime_seconds": 3600,
-        }
+            "uptime_seconds": int(time.monotonic()-app.state.started),
+        }, status_code=200 if db_ok else 503
     )
 
 
@@ -401,7 +407,11 @@ async def connect_gmail(request: Request, auth: str = Depends(require_auth)):
         )
     redirect_uri = os.getenv("GOOGLE_REDIRECT_URI", "https://apply.fahadbinnasir.tech/oauth/google/callback")
     scope = "https://www.googleapis.com/auth/gmail.send"
-    state = create_session_token(get_session_secret(), user_id="oauth")
+    import secrets
+    if not os.getenv("FERNET_KEY"):
+        raise HTTPException(503,"Configure FERNET_KEY before connecting Gmail")
+    state = secrets.token_urlsafe(32)
+    request.app.state.oauth_pending = (auth,state,__import__('time').monotonic())
     auth_url = (
         f"https://accounts.google.com/o/oauth2/v2/auth?"
         f"client_id={client_id}&"
@@ -421,7 +431,13 @@ async def google_oauth_callback(
     code: Optional[str] = None,
     error: Optional[str] = None,
     state: Optional[str] = None,
+    auth: str = Depends(require_auth),
 ):
+    import time
+    pending = getattr(request.app.state,"oauth_pending",None)
+    if not pending or pending[:2] != (auth,state) or time.monotonic()-pending[2]>600:
+        raise HTTPException(403,"Invalid or expired OAuth state")
+    request.app.state.oauth_pending = None
     if error:
         return RedirectResponse(f"/settings?oauth_error={error}", status_code=303)
     if not code:
@@ -455,10 +471,16 @@ async def google_oauth_callback(
             from app.db.crypto import TokenEncryption
             crypto = TokenEncryption()
             enc = crypto.encrypt(refresh_token)
+            import tempfile
+            dest = Path(os.getenv("GMAIL_TOKEN_PATH","app_data/gmail.enc"))
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=dest.parent,delete=False,mode="w") as f:
+                f.write(enc)
+            os.replace(f.name,dest)
             os.environ["GMAIL_REFRESH_TOKEN_ENC"] = enc
             return RedirectResponse("/settings?gmail_connected=1", status_code=303)
     except Exception as e:
-        return RedirectResponse(f"/settings?oauth_error={str(e)}", status_code=303)
+        return RedirectResponse("/settings?oauth_error=connection_failed", status_code=303)
 
 
 @router.post("/api/test/send-self")

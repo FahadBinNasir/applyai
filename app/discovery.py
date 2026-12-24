@@ -18,7 +18,7 @@ INDEX = {
 }
 SHARD = r"https://pintern\.net/job_listing-sitemap\d*\.xml"
 LISTING = {
-    "pintern": r"https://pintern\.net/job/[\w%-]+/?",
+    "pintern": r"https://pintern\.net/job/[\w-]+/?",
     "internpools": r"https://internpools\.com/post/[\w-]+/?",
 }
 ADDRESS = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
@@ -147,11 +147,20 @@ class _Renderer:
             req = r.request
             if (req.method == "GET" and req.url.startswith("https://internpools.com/")
                     and req.resource_type in {"document", "script", "fetch", "xhr", "stylesheet"}):
-                r.continue_()
+                if req.resource_type == "document" and req.url != url:
+                    return r.abort()
+                try:
+                    response = r.fetch(max_redirects=0, timeout=15000)
+                    if 300 <= response.status < 400:
+                        return r.abort()
+                    r.fulfill(response=response)
+                except Exception:
+                    r.abort()
             else:
                 r.abort()
 
-        page.route("**/*", route)
+        page.context.route("**/*", route)
+        page.context.route_web_socket("**/*", lambda ws: ws.close())
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=20000)
             page.get_by_text("Back to Internships", exact=True).first.wait_for(timeout=10000)
@@ -159,6 +168,29 @@ class _Renderer:
             return "<main>" + escape(page.locator("body").inner_text()[:50000]) + "</main>"
         finally:
             page.close()
+
+
+def discover_by_url(url):
+    """Inspect a single known public listing path with no query or redirects."""
+    if not isinstance(url, str) or len(url) > 512:
+        raise ValueError("Expected a public listing URL")
+    source = next((name for name, pattern in LISTING.items()
+                   if re.fullmatch(pattern, url, re.ASCII)), None)
+    if source is None:
+        raise ValueError("Unsupported job listing URL")
+    if source == "pintern":
+        url = url.rstrip("/") + "/"
+        with httpx.Client(timeout=20, follow_redirects=False) as client:
+            html = _get(client, url)
+    else:
+        with ExitStack() as stack:
+            html = _Renderer(stack).fetch(url)
+    return {"source": source, **parse_listing(url, html)}
+
+
+class Batch(list):
+    """Successful items plus count of failed listing reads."""
+    failed = 0
 
 
 def discover(source, limit=10):
@@ -170,7 +202,7 @@ def discover(source, limit=10):
                                                   headers={"User-Agent": "ApplyAI/1.0"}))
         urls = _urls(source, lambda u: _get(client, u))
         renderer = None
-        results = []
+        results = Batch()
         for url in urls[:limit]:
             try:
                 if source == "internpools":
@@ -185,6 +217,7 @@ def discover(source, limit=10):
             except Exception as exc:
                 if source == "internpools" and renderer is None:
                     raise RuntimeError("Unable to launch Chromium for InternPools") from exc
+                results.failed += 1
                 log.warning("Skipped %s (%s)", url, type(exc).__name__)
         if not results:
             raise RuntimeError(f"No readable listings for {source}")

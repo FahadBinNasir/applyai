@@ -24,12 +24,12 @@ def download_or_save_media(
     data_b64 = media_info.get("data")
     raw_filename = media_info.get("filename") or "media.png"
     clean_filename = "".join(c for c in raw_filename if c.isalnum() or c in "._-")
-    target_path = MEDIA_DIR / f"{source_id}_{clean_filename}"
+    target_path = MEDIA_DIR / f"{hashlib.sha256(source_id.encode()).hexdigest()}_{clean_filename[:80]}"
 
     if target_path.exists():
         return str(target_path)
 
-    if data_b64:
+    if data_b64 and len(data_b64) <= 12000000:
         try:
             import base64
             if "," in data_b64:
@@ -42,6 +42,10 @@ def download_or_save_media(
     if url:
         if url.startswith("http://") or url.startswith("https://") or url.startswith("/"):
             fetch_url = url if url.startswith("http") else f"{base_url.rstrip('/')}{url}"
+            from urllib.parse import urlsplit
+            expected,actual=urlsplit(base_url),urlsplit(fetch_url)
+            if (expected.scheme,expected.netloc)!=(actual.scheme,actual.netloc):
+                return None
             try:
                 headers = {"X-Api-Key": api_key} if api_key else {}
                 with httpx.Client(timeout=10.0) as client:
@@ -51,8 +55,7 @@ def download_or_save_media(
                         return str(target_path)
             except Exception:
                 pass
-        elif Path(url).exists():
-            return str(Path(url).resolve())
+
 
     return None
 
@@ -80,11 +83,11 @@ def parse_waha_message(payload: Dict[str, Any]) -> IncomingMessage:
         base_url = os.getenv("WAHA_BASE_URL", "http://whatsapp:3000")
         api_key = os.getenv("WAHA_API_KEY", "")
         media_path = download_or_save_media(source_id, m, base_url, api_key)
-        if not media_path and m.get("url"):
-            media_path = m.get("url")
+
 
     # Content hash for deduplication
-    content_str = f"{chat_id}:{raw_text}:{media_mime or ''}"
+    digest = hashlib.sha256(Path(media_path).read_bytes()).hexdigest() if media_path else ""
+    content_str = digest + f"{chat_id}:{raw_text}:{media_mime or ''}"
     message_hash = hashlib.sha256(content_str.encode("utf-8")).hexdigest()
 
     return IncomingMessage(
