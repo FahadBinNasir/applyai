@@ -146,6 +146,8 @@ def test_automation_isolation(client,monkeypatch):
 @pytest.mark.parametrize('body,method',[
     ('Apply online at https://www.rozee.pk/trainee-123','portal'),
     ('Send your CV via WhatsApp','whatsapp'),
+    ('Send your updated CV directly via WhatsApp:','whatsapp'),
+    ('Get similar listings on WhatsApp','review'),
     ('Next job: Apply online at https://www.rozee.pk/other','review'),
 ])
 def test_manual_routes(body,method):

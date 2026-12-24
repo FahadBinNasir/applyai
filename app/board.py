@@ -116,11 +116,12 @@ def route_details(fields):
     fields['requirements']=fields['requirements'].split('Next job:')[0].split('Previous job:')[0]
     section=re.split(r"(?i)how to apply|application process",body)[-1].split("Need a professional CV")[0]
     urls=set(re.findall(r"https://(?:www\.)?rozee\.pk/[a-zA-Z0-9_-]+",section))
-    if fields["method"]=='review' and not fields['email']:
+    if fields["method"] in ("review","whatsapp") and not fields['email']:
+        fields['method']='review'
         if len(urls)==1 and re.search(r"(?i)apply online|application portal|applications online",section):
             fields['method']='portal'
             fields['portal']=urls.pop()
-        elif re.search(r"(?i)(?:via|through|on) WhatsApp",section):
+        elif re.search(r"(?i)\b(?:apply|(?:send|share|submit)\b[^.\n]{0,45}\b(?:CV|resume|application))\s+(?:directly\s+)?(?:via|through|on)\s+WhatsApp",section):
             fields['method']='whatsapp'
     fields['category']='education' if re.search(r'(?i)scholarship|studentship|fellowship',fields['title']) else 'work'
     return fields
