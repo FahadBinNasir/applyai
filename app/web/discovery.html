@@ -85,7 +85,7 @@ body.open .split{margin-top:0}
 <div class="row">
 <input id="search" type="search" placeholder="Search roles, companies, skills…" aria-label="Search jobs">
 <select id="source" aria-label="Source"><option value="">All sources</option><option value="pintern">Pintern</option><option value="internpools">InternPools</option></select>
-<select id="status" aria-label="Stage"><option value="">All stages</option><option value="new">New</option><option value="shortlisted">Shortlisted</option><option value="prepared">Prepared</option><option value="approved">Approved</option><option value="applied">Applied</option><option value="interview">Interview</option><option value="rejected">Rejected</option></select>
+<select id="category" aria-label="Category"><option value="">All opportunities</option><option value="work">Work</option><option value="education">Scholarships</option></select><select id="status" aria-label="Stage"><option value="">All stages</option><option value="new">New</option><option value="shortlisted">Shortlisted</option><option value="prepared">Prepared</option><option value="approved">Approved</option><option value="applied">Applied</option><option value="interview">Interview</option><option value="rejected">Rejected</option></select>
 <button id="refresh">Refresh</button>
 </div>
 </section>
@@ -105,7 +105,7 @@ function render(){
  el('sources').innerHTML=['pintern','internpools'].map(source=>
   '<div><b>'+(source==='pintern'?'Pintern':'InternPools')+'</b><small>'+escapeHTML(data.sources?.[source]||'No sync yet')+'</small><button data-sync="'+source+'" aria-label="Sync '+source+'">↻ Sync</button></div>').join('');
  const query=el('search').value.trim().toLowerCase();
- const jobs=data.jobs.filter(j=>['source','status'].every(k=>!el(k).value||el(k).value===j[k])&&
+ const jobs=data.jobs.filter(j=>(!el('category').value||j.category===el('category'))&&['source','status'].every(k=>!el(k).value||el(k).value===j[k])&&
    [j.title,j.company,j.location,j.description,j.requirements].join(' ').toLowerCase().includes(query));
  const j=jobs.find(x=>String(x.id)===chosen)||jobs[0];
  chosen=j?String(j.id):null;
@@ -117,17 +117,18 @@ function render(){
  const button=(action,text,primary=false)=>'<button data-action="'+action+'" class="'+(primary?'primary':'')+'">'+text+'</button>';
  const frozen=['approved','interview','applied','sent'].includes(j.status);
  const prepared=j.status==='prepared';
- const walkIn=j.method==='walk-in';
+ const walkIn=['walk-in','portal','whatsapp'].includes(j.method);
  const eligible=j.method==='email'&&/^[^\s@,;]+@[^\s@,;]+\.[\w-]+$/.test(j.email||'');
- const needsTrack=/track/i.test([j.requirements,j.subject].join(' '));
+ const needsTrack=/\btracks?\b/i.test([j.requirements,j.subject].join(' '));
  const draft=typeof j.draft==='object'&&j.draft?JSON.stringify(j.draft,null,2):j.draft;
  el('detail').innerHTML='<button id="back">← All listings</button><div class="row spread">'+label(j.status)+
   (/^https?:\/\//i.test(j.url)?'<a target="_blank" rel="noopener noreferrer" href="'+escapeHTML(j.url)+'">Original listing ↗</a>':'')+'</div>'+
   '<h2>'+escapeHTML(j.title)+'</h2>'+escapeHTML([j.company,j.location].filter(Boolean).join(' · '))+
+  (j.portal&&/^https:\/\/(www\.)?rozee\.pk\/[a-zA-Z0-9_-]+$/.test(j.portal)?'<p><a target="_blank" rel="noopener noreferrer" href="'+escapeHTML(j.portal)+'">Open Rozee application ↗</a></p>':'')+
   field('Match assessment',j.reason)+field('Apply via',j.method)+field('Requirements',j.requirements)+field('Recipient',j.email)+field('Subject',j.subject)+
   (draft?'<h3>Email preview</h3><div class="sheet">'+escapeHTML(draft)+'</div>':'')+
   '<div class="actions">'+
-  (walkIn?'<p><b>Walk-in interview</b><br>Check the venue, time and required documents. Bring your CV in person. No email is needed.</p>':
+  (j.method==='portal'?'<p>Review the employer portal. ApplyAI will not submit the form.</p>':j.method==='whatsapp'?'<p>Follow the WhatsApp instructions in the listing. No message will be sent.</p>':walkIn?'<p><b>Walk-in interview</b><br>Check the venue, time and required documents. Bring your CV in person. No email is needed.</p>':
     !eligible?'<p>Review the original application instructions. Email approval is unavailable.</p>':'')+
   (!frozen&&!walkIn?'<label>Preferred track '+(needsTrack?'(required)':'(optional)')+'<br><input id="track" maxlength="90" value="'+escapeHTML(track.get(chosen))+'"></label>':'')+
   (prepared&&eligible?'<p id="changes" '+(dirty.has(chosen)?'':'hidden')+'>Prepare the updated draft before approving.</p>':'')+
@@ -177,7 +178,7 @@ async function request(path='',message='',payload={}){
  }catch(error){notice.textContent=error.message}
  finally{busy=false;document.querySelectorAll('main button').forEach(b=>b.disabled=false)}
 }
-for(const id of ['search','source','status'])el(id).oninput=render;
+for(const id of ['search','source','status','category'])el(id).oninput=render;
 el('importForm').onsubmit=e=>{
  e.preventDefault();
  const url=el('url').value.trim();

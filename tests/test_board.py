@@ -106,3 +106,48 @@ def test_stale_approval_and_walkin(client, monkeypatch):
     assert changed["status"] == "shortlisted"
     assert not changed["draft"]
     assert client.post(path + "/prepare").status_code == 409
+
+def test_pending_urls_survive_burst_and_restart(tmp_path):
+    from sqlalchemy import create_engine
+    db = create_engine("sqlite:///"+str(tmp_path/"checks.sqlite"))
+    board.Base.metadata.create_all(db)
+    urls = ["https://pintern.net/job/job-"+str(i) for i in range(35)]
+    first = board.choose(db,"pintern",urls[25:],1000)
+    db.dispose()
+    second = board.choose(db,"pintern",urls,1001)
+    third = board.choose(db,"pintern",urls,1002)
+    fourth = board.choose(db,"pintern",urls,1003)
+    assert len(set(first+second+third+fourth))==35
+    assert board.choose(db,"pintern",urls,1004)==[]
+    assert set(board.choose(db,"pintern",urls,1900))==set(first)
+
+
+def test_manual_applied_history_and_guard(client):
+    path=f"{API}/{sync(client)['id']}"
+    assert client.post(path+"/applied").is_success
+    assert client.post(path+"/prepare").status_code==409
+    assert client.post(path+"/interview").is_success
+    history=client.get(API+"/history/"+path.split("/")[-1]).json()
+    assert [x["stage"] for x in history]==["interview","applied"]
+
+
+def test_automation_isolation(client,monkeypatch):
+    client.app.add_api_route(API+"/metrics",board.metrics,methods=["GET"])
+    client.app.add_api_route(API+"/import-alert",board.import_alert,methods=["POST"])
+    monkeypatch.setenv("DISCOVERY_METRICS_TOKEN","one")
+    monkeypatch.setenv("URL_IMPORT_TOKEN","two")
+    assert client.get(API+"/metrics").status_code==403
+    token={"Authorization":"Bearer one"}
+    assert client.post(API+"/import-alert",headers=token,json={}).status_code==403
+    assert set(client.get(API+"/metrics",headers=token).json())=={"counts","sources","waha"}
+    assert client.post(API+"/import-alert",headers={"Authorization":"Bearer two"},json={"url":"https://example.org/"}).status_code==422
+
+
+@pytest.mark.parametrize('body,method',[
+    ('Apply online at https://www.rozee.pk/trainee-123','portal'),
+    ('Send your CV via WhatsApp','whatsapp'),
+    ('Next job: Apply online at https://www.rozee.pk/other','review'),
+])
+def test_manual_routes(body,method):
+    record=board.route_details(dict(title='Role',description=body,requirements='',email='',method='review'))
+    assert record['method']==method

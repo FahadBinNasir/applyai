@@ -110,6 +110,22 @@ def csrf(request,auth):
         raise HTTPException(403,'Invalid token')
 
 
+def route_details(fields):
+    body=fields["description"].split("Next job:")[0].split("Previous job:")[0]
+    fields['description']=body
+    fields['requirements']=fields['requirements'].split('Next job:')[0].split('Previous job:')[0]
+    section=re.split(r"(?i)how to apply|application process",body)[-1].split("Need a professional CV")[0]
+    urls=set(re.findall(r"https://(?:www\.)?rozee\.pk/[a-zA-Z0-9_-]+",section))
+    if fields["method"]=='review' and not fields['email']:
+        if len(urls)==1 and re.search(r"(?i)apply online|application portal|applications online",section):
+            fields['method']='portal'
+            fields['portal']=urls.pop()
+        elif re.search(r"(?i)(?:via|through|on) WhatsApp",section):
+            fields['method']='whatsapp'
+    fields['category']='education' if re.search(r'(?i)scholarship|studentship|fellowship',fields['title']) else 'work'
+    return fields
+
+
 def ingest(db, source, items):
     for item in items:
         url = item['url'].split('#')[0].split('?')[0].rstrip('/')
@@ -117,6 +133,7 @@ def ingest(db, source, items):
             continue
         fields = {key:str(item.get(key) or '') for key in
                   ('title','company','description','email','subject','requirements','method','location')}
+        route_details(fields)
         row = db.scalar(select(Listing).filter_by(url=url))
         if not row:
             row = Listing(source=source,url=url,status='new')
@@ -249,12 +266,14 @@ async def decide(key:int,action:str,request:Request,auth=Depends(require_auth)):
         d=row.details
         draft,signature='',''
         if action=='prepare':
+            if d['method'] in ('portal','whatsapp'):
+                raise HTTPException(409,'Follow the original listing instructions manually.')
             if d['method']=='walk-in':
                 raise HTTPException(409,'Walk-in only. Bring your documents.')
             track=str(payload.get('track','')).strip()
             if len(track)>90 or any(c in track for c in '\r\n'):
                 raise HTTPException(422,'Invalid track')
-            if 'track' in (d['requirements']+d['subject']).lower() and not track:
+            if re.search(r'(?i)\btracks?\b',d['requirements']+' '+d['subject']) and not track:
                 raise HTTPException(422,'Choose a track first')
             title=track or d['title']
             subject=('Application – '+track) if track else d['subject'] or 'Application – '+title

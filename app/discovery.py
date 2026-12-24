@@ -163,6 +163,11 @@ class _Renderer:
         page.context.route_web_socket("**/*", lambda ws: ws.close())
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            if url == "https://internpools.com/search/internship":
+                links=page.locator('a[href*="/post/"]')
+                links.first.wait_for(state="attached", timeout=15000)
+                paths=links.evaluate_all("(links)=>links.map(a=>a.href)")
+                return list(dict.fromkeys(u for u in paths if re.fullmatch(LISTING["internpools"],u,re.ASCII)))
             page.get_by_text("Back to Internships", exact=True).first.wait_for(timeout=10000)
             from html import escape
             return "<main>" + escape(page.locator("body").inner_text()[:50000]) + "</main>"
@@ -180,7 +185,7 @@ def discover_by_url(url):
         raise ValueError("Unsupported job listing URL")
     if source == "pintern":
         url = url.rstrip("/") + "/"
-        with httpx.Client(timeout=20, follow_redirects=False) as client:
+        with httpx.Client(timeout=45, follow_redirects=False) as client:
             html = _get(client, url)
     else:
         with ExitStack() as stack:
@@ -198,16 +203,25 @@ def discover(source, limit=10, select_batch=None):
     if source not in INDEX or not 1 <= limit <= 25:
         raise ValueError("Unsupported source or limit")
     with ExitStack() as stack:
-        client = stack.enter_context(httpx.Client(timeout=20, follow_redirects=False,
+        client = stack.enter_context(httpx.Client(timeout=45, follow_redirects=False,
                                                   headers={"User-Agent": "ApplyAI/1.0"}))
-        urls = _urls(source, lambda u: _get(client, u))
+        renderer = None
+        try:
+            urls = _urls(source, lambda u: _get(client, u))
+        except (httpx.HTTPError, ElementTree.ParseError):
+            if source != "internpools":
+                raise
+            urls = []
+        if not urls and source == "internpools":
+            log.warning("InternPools sitemap unavailable. Reading public recent listings.")
+            renderer = _Renderer(stack)
+            urls = renderer.fetch("https://internpools.com/search/internship")
         if select_batch:
             if not urls:
                 raise RuntimeError("No public listing URLs")
             urls = select_batch(urls)
             if not urls:
                 return Batch()
-        renderer = None
         results = Batch()
         results.attempted = urls[:limit]
         for url in urls[:limit]:

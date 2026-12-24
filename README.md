@@ -22,3 +22,11 @@ Set APP_ENV=production, SESSION_SECRET, WEBHOOK_SECRET and DASHBOARD_PASSWORD_HA
 WAHA is optional. Leave WATCHED_CHATS empty to ignore all inbound chats. Allow only selected group/channel IDs. Do not expose the gateway publicly. The inactive n8n aggregate digest is documented under integrations/n8n. Dashboard credentials and profile details are never needed by n8n.
 
 The Shariq Enterprises Amazon internship is protected as already interviewed for this single-user pilot. The dashboard does not submit forms, contact employers or infer that a vacancy is still open. Legacy documents describe the earlier WhatsApp design. This README describes the current pilot.
+
+## Review pilot update
+
+Website jobs use local profile evidence and transparent rules. Similar titles require the same normalized employer plus supporting evidence before approval is blocked. Track selection, review flags and an application history are available in the dashboard. An approval is tied to the current draft and generated PDF. It cannot send. Use Already applied for outside applications. The Rozee link opens a separate page. WhatsApp and walk-in instructions require personal follow-through.
+
+Scheduled runs keep durable URL checkpoints and retry failed reads with backoff. Initial collection is limited to ten recent URLs per site. Manual imports are available for older jobs. InternPools has a public recent-page fallback when its sitemap is unavailable. Empty access tokens disable the integration endpoints. See integrations/n8n/README.md for setup. WAHA recovery is off unless WAHA_RECOVERY_ENABLED=1 and selected chat IDs are configured. Recovery reads up to 50 recent messages per selected chat and does not guarantee complete history.
+
+The development profile is synthetic. The dashboard scoring and document generator operate locally without a paid AI provider. The separate legacy processing pipeline has its own provider settings. Do not enable external credentials without reviewing data-sharing settings.
