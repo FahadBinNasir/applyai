@@ -1,0 +1,94 @@
+education:
+- degree: Computer Science
+  school: Example University
+  years: 2022-2026
+email: applicant@example.org
+links:
+  portfolio: https://example.org
+location: Karachi, Pakistan
+matching:
+  avoid_fields:
+  - sales, business development, lead generation
+  - HR, admin, data entry, documentation
+  - accounting, finance, banking trainee (non-tech)
+  - marketing, social media, SEO, content, graphic design
+  - customer service, telecalling
+  - teaching, medical, legal, trades
+  experience:
+    comfortable_max_years: 2
+    skip_above_years: 3
+    stretch_max_years: 3
+  hard_locations:
+  - Karachi onsite
+  - Karachi hybrid
+  - Remote
+  remote_must_accept_pakistan: true
+  target_fields:
+  - software engineering
+  - backend
+  - full-stack web
+  - AI / machine learning
+  - data science / analytics
+  - mobile (Flutter)
+  - DevOps / cloud
+  - QA / test automation
+  - IoT / embedded
+  - .NET / C# junior
+  - IT infrastructure (stretch)
+  - amazon
+  - intern
+  - developer
+name: Sample Applicant
+personal: {}
+phone: +92 300 0000000
+projects:
+- bullets:
+  - Sample project for testing only.
+  id: knowledge-brain
+  name: Knowledge-Brain
+  tech:
+  - Python
+- bullets:
+  - Sample project for testing only.
+  id: exam-cheating-detector
+  name: Exam-Cheating-Detector
+  tech:
+  - Python
+- bullets:
+  - Sample project for testing only.
+  id: churnvision
+  name: Churnvision
+  tech:
+  - Python
+- bullets:
+  - Sample project for testing only.
+  id: flutter-suite
+  name: Flutter-Suite
+  tech:
+  - Python
+- bullets:
+  - Sample project for testing only.
+  id: iot-inventory
+  name: Iot-Inventory
+  tech:
+  - Python
+skills:
+  ai_ml:
+  - Pandas
+  concepts:
+  - REST APIs
+  languages:
+  - Python
+  - SQL
+  mobile_tools:
+  - Flutter
+  web_backend:
+  - FastAPI
+  - Docker
+status:
+  available_as:
+  - intern
+  - full-time
+  degree: BS Computer Science
+  semester: 7
+  university: Example University

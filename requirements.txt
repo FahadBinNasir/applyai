@@ -1,0 +1,44 @@
+# Core Backend & Server
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+jinja2>=3.1.3
+python-multipart>=0.0.9
+pydantic>=2.6.0
+pydantic-settings>=2.1.0
+
+# Database & Cryptography
+sqlalchemy>=2.0.25
+alembic>=1.13.1
+psycopg[binary]>=3.1
+playwright>=1.48
+apscheduler<4
+cryptography>=42.0.0
+argon2-cffi>=23.1.0
+bcrypt>=4.1.2
+
+# Background Queue & Scheduling
+apscheduler>=3.10.4
+
+# Intelligence & Text Processing
+httpx>=0.27.0
+beautifulsoup4>=4.12.0
+rapidfuzz>=3.6.0
+python-dateutil>=2.8.2
+pyyaml>=6.0.1
+
+# LLM Providers (Free Tiers)
+groq>=0.9.0
+
+# Documents & CV Rendering
+reportlab>=4.1.0
+pillow>=10.2.0
+
+# Google Gmail API
+google-api-python-client>=2.118.0
+google-auth>=2.27.0
+google-auth-httplib2>=0.2.0
+google-auth-oauthlib>=1.2.0
+
+# Testing
+pytest>=8.0.0
+pytest-asyncio>=0.23.0

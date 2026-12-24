@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Opportunities · ApplyAI</title>
+<style>
+*{box-sizing:border-box}
+:root{--green:#105443;--line:#d9dfdb;--grey:#52615f}
+body{background:#f5f6f2;color:#182a27;margin:0;font:15px/1.53 system-ui,sans-serif}
+header,article,#feed{background:white}
+header{border-bottom:1px solid var(--line)}
+nav,main{max-width:1240px;margin:auto;padding:0 4%}
+nav,.row,.identity{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{min-height:68px;padding-block:10px;gap:18px}
+.identity{margin-right:auto;font-size:21px;font-weight:750;letter-spacing:-1px;gap:8px}
+nav a,nav button{font-size:14px!important;color:var(--grey);border:0;padding:4px 0}
+main{padding-block:32px 64px}
+h1,h2,h3,p{margin:0}
+h1,h2{font-family:Georgia,serif;font-weight:500;line-height:1.16;letter-spacing:-.035em}
+h1{font-size:clamp(33px,4vw,46px)}
+h2{font-size:32px;margin-block:18px 10px}
+h3{font-size:15px;margin:22px 0 5px}
+small,.muted{font-size:13px;color:var(--grey)}
+a{color:var(--green);text-underline-offset:3px}
+button,input,select,.btn{font:inherit;color:inherit;padding:10px 13px;background:white;border:1px solid #c7d2cc;border-radius:8px;min-height:42px}
+button,.btn{cursor:pointer;font-size:14px;font-weight:600;text-decoration:none}
+button:hover,.btn:hover{background:#eff4ec}
+button:disabled{opacity:.6;cursor:progress}
+:focus-visible{outline:3px solid #b6660f;outline-offset:2px}
+#sources{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}
+#sources div{flex:1 1 240px;display:flex;align-items:center;gap:12px;border-block:1px solid var(--line);padding-block:12px;overflow-wrap:anywhere}
+#sources small{flex:1}
+.flag{display:inline-block;border-radius:5px;padding:4px 8px;font-size:12px;color:#754500;background:#ffedc6;font-weight:650}
+.pill{color:var(--green);background:#e4f3e6;text-transform:capitalize}
+.split{display:grid;grid-template-columns:minmax(285px,39%) minmax(0,1fr);gap:16px;align-items:start;margin-top:16px}
+article,#feed{border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere}
+article{padding:clamp(18px,3vw,36px);min-width:0}
+#feed{overflow:auto;max-height:76vh}
+.job{display:block;width:100%;text-align:left;padding:20px;background:white;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400}
+.job:focus-visible{outline-offset:-3px}
+.job strong{display:block;font-size:17px;line-height:1.35;margin:8px 0}
+.job[aria-current=true]{background:#ecf6ef;box-shadow:inset 4px 0 var(--green)}
+.spread{justify-content:space-between}
+.actions{margin-block:22px;padding-block:18px;border-block:1px solid var(--line)}
+.primary{background:var(--green);color:white;border-color:var(--green)}
+.primary:hover{background:#123f35}
+#search{flex:1;min-width:170px}
+#notice{margin-top:12px;color:#733b12;overflow-wrap:anywhere}
+.prose{white-space:pre-line}
+.sheet{padding:16px;background:#f6f7f3;border-radius:8px;white-space:pre-wrap}
+#back{display:none}
+input{max-width:100%}
+@media(max-width:760px){
+main{padding-top:20px}
+nav{gap:12px}
+.identity{font-size:18px}
+nav a,nav button{font-size:13px!important}
+.split{display:block}
+#feed{max-height:none}
+article{display:none}
+body.open article,body.open #back{display:block}
+body.open #feed,body.open .tools{display:none}
+body.open .split{margin-top:0}
+}
+</style>
+<header><nav>
+<div class="identity"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#105443"/><path d="M7 23 16 7l9 16M9 19h10" stroke="#cbf790" stroke-width="3" fill="none"/></svg>ApplyAI</div>
+<a href="/legacy">Inbox</a><a href="/settings">Settings</a>
+<form method="post" action="/logout"><button>Sign out</button></form>
+</nav></header>
+<main>
+<section class="tools">
+<div class="row spread"><h1>Opportunities</h1><span class="flag">Preview only · Sending off</span></div>
+<div id="sources"></div>
+<div class="row">
+<input id="search" type="search" placeholder="Search roles, companies, skills…" aria-label="Search jobs">
+<select id="source" aria-label="Source"><option value="">All sources</option><option value="pintern">Pintern</option><option value="internpools">InternPools</option></select>
+<select id="status" aria-label="Stage"><option value="">All stages</option><option value="new">New</option><option value="shortlisted">Shortlisted</option><option value="prepared">Prepared</option><option value="approved">Approved</option><option value="interview">Interview</option><option value="rejected">Rejected</option></select>
+<button id="refresh">Refresh</button>
+</div>
+</section>
+<p id="notice" role="status">Loading opportunities…</p>
+<div class="split">
+<section id="feed" aria-label="Job listings"></section>
+<article id="detail" tabindex="-1"></article>
+</div>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const label=s=>'<span class="flag pill">'+escapeHTML(s)+'</span>';
+let data={jobs:[],sources:{}},chosen=null,busy=false;
+const track=new Map();
+function render(){
+ el('sources').innerHTML=['pintern','internpools'].map(source=>
+  '<div><b>'+(source==='pintern'?'Pintern':'InternPools')+'</b><small>'+escapeHTML(data.sources?.[source]||'No sync yet')+'</small><button data-sync="'+source+'" aria-label="Sync '+source+'">↻ Sync</button></div>').join('');
+ const query=el('search').value.trim().toLowerCase();
+ const jobs=data.jobs.filter(j=>['source','status'].every(k=>!el(k).value||el(k).value===j[k])&&
+   [j.title,j.company,j.location,j.description,j.requirements].join(' ').toLowerCase().includes(query));
+ const j=jobs.find(x=>String(x.id)===chosen)||jobs[0];
+ chosen=j?String(j.id):null;
+ if(!j)document.body.classList.remove('open');
+ el('feed').innerHTML='<div style="padding:12px 20px" class="muted">'+jobs.length+' of '+data.jobs.length+' listings</div>'+jobs.map(x=>
+  '<button class="job" data-id="'+escapeHTML(x.id)+'" aria-current="'+(x===j)+'"><span class="row spread">'+label(x.status)+'<small>'+escapeHTML(x.source)+' · '+escapeHTML(x.score??'—')+' match</small></span><strong>'+escapeHTML(x.title)+'</strong>'+escapeHTML([x.company,x.location].filter(Boolean).join(' · '))+'</button>').join('');
+ if(!j){el('detail').innerHTML=data.jobs.length?'<h2>No matching jobs</h2>Try a different search or filter.':'<h2>Find your first opportunity</h2>Sync Pintern or InternPools above to bring listings into this inbox.';return}
+ const field=(name,value)=>value?'<h3>'+name+'</h3><p class="prose">'+escapeHTML(value)+'</p>':'';
+ const button=(action,text,primary=false)=>'<button data-action="'+action+'" class="'+(primary?'primary':'')+'">'+text+'</button>';
+ const frozen=['approved','interview','applied','sent'].includes(j.status);
+ const prepared=j.status==='prepared';
+ const draft=typeof j.draft==='object'&&j.draft?JSON.stringify(j.draft,null,2):j.draft;
+ el('detail').innerHTML='<button id="back">← All listings</button><div class="row spread">'+label(j.status)+
+  (/^https?:\/\//i.test(j.url)?'<a target="_blank" rel="noopener noreferrer" href="'+escapeHTML(j.url)+'">Original listing ↗</a>':'')+'</div>'+
+  '<h2>'+escapeHTML(j.title)+'</h2>'+escapeHTML([j.company,j.location].filter(Boolean).join(' · '))+
+  field('Match assessment',j.reason)+field('Apply via',j.method)+field('Requirements',j.requirements)+field('Recipient',j.email)+field('Subject',j.subject)+
+  (draft?'<h3>Email preview</h3><div class="sheet">'+escapeHTML(draft)+'</div>':'')+
+  '<div class="actions">'+(!frozen&&!prepared?'<label>Preferred track (if applicable)<br><input id="track" maxlength="120" value="'+escapeHTML(track.get(chosen))+'"></label>':'')+
+  '<div class="row" style="margin-top:10px">'+
+  (!frozen&&!prepared?button('prepare','Prepare draft',true):'')+
+  (prepared?button('approve','Approve preview',true):'')+
+  (draft?'<a class="btn" target="_blank" rel="noopener" href="/api/discovery/'+encodeURIComponent(j.id)+'/cv">View CV ↗</a>':'')+
+  (!frozen&&!prepared&&j.status!=='shortlisted'?button('shortlist','Shortlist'):'')+
+  (!frozen&&j.status!=='rejected'?button('reject','Reject'):'')+
+  (j.status!=='interview'?button('interview','Mark interview'):'')+'</div><small>Preview mode. No applications will be sent.</small></div>'+
+  field('Job description',j.description);
+}
+async function request(path='',message=''){
+ if(busy)return;
+ busy=true;
+ const notice=el('notice');
+ notice.textContent=path.startsWith('sync/')?'Collecting listings…':'Updating…';
+ document.querySelectorAll('main button').forEach(b=>b.disabled=true);
+ try{
+  if(path){
+   const response=await fetch('/api/discovery/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest','X-CSRF-Token':data.csrf_token||''},body:JSON.stringify({track:track.get(chosen)||''})});
+   if(!response.ok)throw Error((await response.json().catch(()=>null))?.detail||'Update failed. Refresh and try again.');
+   if(!path.startsWith('sync/'))el('status').value='';
+  }
+  const response=await fetch('/api/discovery',{cache:'no-store'});
+  if(response.redirected||response.status===401){location.assign('/login');return}
+  if(!response.ok)throw Error('Unable to load jobs. Please refresh.');
+  data=await response.json();
+  render();
+  notice.textContent=message;
+ }catch(error){notice.textContent=error.message}
+ finally{busy=false;document.querySelectorAll('main button').forEach(b=>b.disabled=false)}
+}
+for(const id of ['search','source','status'])el(id).oninput=render;
+el('detail').oninput=e=>{if(e.target.id==='track')track.set(chosen,e.target.value)};
+document.querySelector('main').onclick=e=>{
+ const b=e.target.closest('button');if(!b||busy)return;
+ const {id,action,sync}=b.dataset;
+ if(b.id==='refresh')return request();
+ if(sync)return request('sync/'+sync);
+ if(action)return request(encodeURIComponent(chosen)+'/'+action,'Updated. No application sent.');
+ if(b.id==='back'){document.body.classList.remove('open');document.querySelector('.job[aria-current=true]')?.focus();return}
+ if(id){chosen=id;document.body.classList.add('open');render();el('detail').focus()}
+};
+request();
+</script>
+</html>
